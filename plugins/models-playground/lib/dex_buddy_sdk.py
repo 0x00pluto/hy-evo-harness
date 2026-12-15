@@ -1,8 +1,9 @@
-"""Dex Buddy 插件 SDK 接口层 1.0.4。拷进插件 lib/ 后：
+"""Dex Buddy 插件 SDK 接口层 1.0.5。拷进插件 lib/ 后：
 工作台里由 Node 注入 DEX_BUDDY_MODELS_URL，走宿主（谁用谁付钱）。
 独立跑再拷同目录的 dex_buddy_standalone.py，用 DEX_BUDDY_API_KEY（开发者付钱）。
 __version__ 只表示对外契约；契约没变就不必再拷本文件。
 require_entitlement / navigate 在 Python 里始终直接返回；工作台真能力写在 index.js。
+bind_gateway 独立跑打 /v1/plugins/*；Python 子进程模型代理不转发 fills。
 不要把 Key 打进 zip。
 """
 
@@ -14,7 +15,7 @@ import urllib.error
 import urllib.request
 from typing import Any
 
-__version__ = "1.0.4"
+__version__ = "1.0.5"
 DEFAULT_BASE = "https://www.dexbuddy.app"
 DEFAULT_TIMEOUT = 600.0
 MISSING_KEY = (
@@ -182,6 +183,13 @@ def bind_models(env: dict[str, str] | None = None) -> Any:
     from dex_buddy_standalone import create_standalone_models
 
     return create_standalone_models(env_map)
+
+
+def bind_gateway(env: dict[str, str] | None = None) -> Any:
+    """独立跑盖章出口。工作台请在 Node index.js 用 bindGateway(ctx)。"""
+    from dex_buddy_standalone import create_standalone_gateway
+
+    return create_standalone_gateway(env)
 
 
 def require_entitlement() -> None:

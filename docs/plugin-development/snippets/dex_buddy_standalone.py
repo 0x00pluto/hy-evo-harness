@@ -1,5 +1,5 @@
-"""Dex Buddy 独立跑默认实现 STANDALONE_VERSION 1.0.3。
-与宿主 host-egress 行为对齐；只在本机用 DEX_BUDDY_API_KEY 开发时需要。
+"""Dex Buddy 独立跑默认实现 STANDALONE_VERSION 1.0.4。
+与宿主 host-egress / plugin-gateway 行为对齐；只在本机用 DEX_BUDDY_API_KEY 开发时需要。
 工作台走宿主代理，不必拷本文件。实现细节变更只升 STANDALONE_VERSION，不强迫改接口 __version__。
 """
 
@@ -9,6 +9,7 @@ import hashlib
 import json
 import mimetypes
 import os
+import re
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -21,7 +22,9 @@ from dex_buddy_sdk import (
     DexModelsError,
 )
 
-STANDALONE_VERSION = "1.0.3"
+STANDALONE_VERSION = "1.0.4"
+PLUGIN_PATH_PREFIX = "/v1/plugins/"
+_SCHEME_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*:")
 
 
 def _env_map(env: dict[str, str] | None) -> dict[str, str]:
@@ -297,3 +300,90 @@ class StandaloneModels:
 
 def create_standalone_models(env: dict[str, str] | None = None) -> StandaloneModels:
     return StandaloneModels(env)
+
+
+def assert_plugin_gateway_path(raw_path: Any) -> str:
+    if not isinstance(raw_path, str) or not raw_path.strip():
+        raise DexModelsError("INVALID_BODY", "path 必须是非空字符串", 400)
+    request_path = raw_path.strip()
+    if not request_path.startswith("/"):
+        raise DexModelsError("INVALID_BODY", "path 必须以 / 开头", 400)
+    if _SCHEME_RE.match(request_path):
+        raise DexModelsError("INVALID_BODY", "path 不得带 scheme", 400)
+    for ch in request_path:
+        code = ord(ch)
+        if code < 0x20 or code == 0x7F:
+            raise DexModelsError("INVALID_BODY", "path 含非法字符", 400)
+    if any(token in request_path for token in ("%", "\\", "?", "#")):
+        raise DexModelsError("INVALID_BODY", "path 不得含 % \\ ? #", 400)
+    segments = request_path.split("/")
+    for i, seg in enumerate(segments):
+        if i == 0:
+            continue
+        if seg in (".", ".."):
+            raise DexModelsError("INVALID_BODY", "path 不得含 . 或 .. 段", 400)
+        if seg == "" and i != len(segments) - 1:
+            raise DexModelsError("INVALID_BODY", "path 不得含空段", 400)
+    if not request_path.startswith(PLUGIN_PATH_PREFIX):
+        raise DexModelsError("INVALID_BODY", "path 仅允许 /v1/plugins/ 前缀", 400)
+    if request_path in (PLUGIN_PATH_PREFIX, "/v1/plugins"):
+        raise DexModelsError("INVALID_BODY", "path 须落在 /v1/plugins/ 之下", 400)
+    return request_path
+
+
+def _without_plugin_id(body: Any) -> Any:
+    if not isinstance(body, dict):
+        return body
+    return {key: value for key, value in body.items() if key != "pluginId"}
+
+
+class StandaloneGateway:
+    """独立跑：POST /v1/plugins/*，盖 API Key 与清单 id。"""
+
+    def __init__(self, env: dict[str, str] | None = None) -> None:
+        self._env = _env_map(env)
+        self._timeout = _http_timeout(self._env)
+        self._base = _trim(self._env.get("DEX_GATEWAY_BASE_URL")) or DEFAULT_BASE
+        self._base = self._base.rstrip("/")
+        self._plugin_id = _resolve_plugin_id()
+        self._key = _trim(self._env.get("DEX_BUDDY_API_KEY"))
+
+    def request(self, init: dict[str, Any] | None = None) -> Any:
+        payload = init if isinstance(init, dict) else {}
+        if payload.get("method") != "POST":
+            raise DexModelsError("INVALID_BODY", "method 只能是 POST", 400)
+        request_path = assert_plugin_gateway_path(payload.get("path"))
+        if not self._key:
+            raise DexModelsError("UNAUTHORIZED", MISSING_KEY, 401)
+        body = _without_plugin_id(payload["body"]) if "body" in payload else None
+        headers = {
+            "Accept": "application/json",
+            "Authorization": f"Bearer {self._key}",
+        }
+        if self._plugin_id:
+            headers["X-Plugin-Id"] = self._plugin_id
+        data = None
+        if body is not None:
+            headers["Content-Type"] = "application/json"
+            data = json.dumps(body).encode("utf-8")
+        url = f"{self._base}{request_path}"
+        req = urllib.request.Request(url, data=data, method="POST", headers=headers)
+        try:
+            with _urlopen(req, self._timeout) as response:
+                raw = response.read().decode("utf-8")
+                return json.loads(raw) if raw.strip() else None
+        except urllib.error.HTTPError as err:
+            raw = err.read().decode("utf-8") if err.fp else ""
+            parsed: Any = None
+            if raw.strip():
+                try:
+                    parsed = json.loads(raw)
+                except json.JSONDecodeError:
+                    parsed = None
+            raise _error_from_body(parsed, err.code) from err
+        except (TimeoutError, urllib.error.URLError) as err:
+            raise _from_network_error(err, self._timeout) from err
+
+
+def create_standalone_gateway(env: dict[str, str] | None = None) -> StandaloneGateway:
+    return StandaloneGateway(env)

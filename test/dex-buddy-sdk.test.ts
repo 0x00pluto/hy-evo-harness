@@ -21,8 +21,17 @@ const playgroundStandaloneJs = path.join(repoRoot, 'plugins/models-playground/li
 const playgroundPy = path.join(repoRoot, 'plugins/models-playground/lib/dex_buddy_sdk.py');
 const playgroundStandalonePy = path.join(repoRoot, 'plugins/models-playground/lib/dex_buddy_standalone.py');
 const generatePy = path.join(repoRoot, 'plugins/models-playground/python/generate.py');
-const { MISSING_KEY, SDK_VERSION, bindModels, childEnv, navigate, requireEntitlement } = require(playgroundJs);
-const { STANDALONE_VERSION, createStandaloneModels } = require(playgroundStandaloneJs);
+const {
+  HALF_HOST_GATEWAY,
+  MISSING_KEY,
+  SDK_VERSION,
+  bindGateway,
+  bindModels,
+  childEnv,
+  navigate,
+  requireEntitlement,
+} = require(playgroundJs);
+const { STANDALONE_VERSION, createStandaloneGateway, createStandaloneModels } = require(playgroundStandaloneJs);
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -38,9 +47,9 @@ test('snippets 与试玩插件里的 SDK 是同一份', () => {
   assert.equal(fs.readFileSync(snippetStandalonePy, 'utf8'), fs.readFileSync(playgroundStandalonePy, 'utf8'));
 });
 
-test('SDK_VERSION 为 1.0.4，STANDALONE_VERSION 为 1.0.3', () => {
-  assert.equal(SDK_VERSION, '1.0.4');
-  assert.equal(STANDALONE_VERSION, '1.0.3');
+test('SDK_VERSION 为 1.0.5，STANDALONE_VERSION 为 1.0.4', () => {
+  assert.equal(SDK_VERSION, '1.0.5');
+  assert.equal(STANDALONE_VERSION, '1.0.4');
 });
 
 test('接口层不含独立跑上传实现', () => {
@@ -49,7 +58,86 @@ test('接口层不含独立跑上传实现', () => {
   assert.equal(facade.includes(':file:'), false);
   assert.equal(facade.includes('/v1/files'), false);
   assert.equal(facade.includes('createStandaloneModels'), true);
+  assert.equal(facade.includes('createStandaloneGateway'), true);
   assert.equal(typeof createStandaloneModels, 'function');
+  assert.equal(typeof createStandaloneGateway, 'function');
+  assert.equal(typeof bindGateway, 'function');
+  assert.equal(facade.includes('xiaohongshuFills'), false);
+  assert.equal(facade.includes('createFill'), false);
+});
+
+test('bindGateway(null) 独立跑盖章且剥 pluginId', async () => {
+  /** @type {{ url: string; headers: Headers; body: string | null }[]} */
+  const seen: { url: string; headers: Headers; body: string | null }[] = [];
+  const gateway = bindGateway(null, {
+    env: { DEX_BUDDY_API_KEY: 'dbh_sk_test', DEX_GATEWAY_BASE_URL: 'https://gw.test' },
+    pluginId: 'app-dexbuddy-example-plugin',
+    fetch: async (input: string, init?: RequestInit) => {
+      seen.push({
+        url: String(input),
+        headers: new Headers(init?.headers),
+        body: typeof init?.body === 'string' ? init.body : null,
+      });
+      return jsonResponse({ resourceToken: 'x'.repeat(32), uploads: [], expiresAt: '2026-01-01T00:00:00Z' });
+    },
+  });
+  await gateway.request({
+    method: 'POST',
+    path: '/v1/plugins/xiaohongshu/fills',
+    body: { title: 't', pluginId: 'spoof' },
+  });
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0]!.url, 'https://gw.test/v1/plugins/xiaohongshu/fills');
+  assert.equal(seen[0]!.headers.get('Authorization'), 'Bearer dbh_sk_test');
+  assert.equal(seen[0]!.headers.get('X-Plugin-Id'), 'app-dexbuddy-example-plugin');
+  assert.ok(seen[0]!.body);
+  assert.equal(JSON.parse(seen[0]!.body!).pluginId, undefined);
+  assert.equal(JSON.parse(seen[0]!.body!).title, 't');
+});
+
+test('bindGateway 半成品宿主不回落 API Key', () => {
+  const half = {
+    models: {
+      list: async () => ({}),
+      billing: { quote: async () => ({}) },
+      chat: { completions: { create: async () => ({}) } },
+      images: { generate: async () => ({ status: 'succeeded', output: '/', model: 'x' }) },
+    },
+  };
+  assert.throws(
+    () => bindGateway(half, { env: { DEX_BUDDY_API_KEY: 'dbh_sk_test' } }),
+    (err: unknown) =>
+      err instanceof Error
+      && (err as { code?: string }).code === 'UNAUTHORIZED'
+      && err.message === HALF_HOST_GATEWAY,
+  );
+});
+
+test('bindGateway 走宿主 gateway.request', async () => {
+  const calls: unknown[] = [];
+  const gateway = bindGateway({
+    gateway: {
+      request: async (init: unknown) => {
+        calls.push(init);
+        return { ok: true };
+      },
+    },
+  });
+  await gateway.request({ method: 'POST', path: '/v1/plugins/demo/x', body: { a: 1 } });
+  assert.deepEqual(calls, [{ method: 'POST', path: '/v1/plugins/demo/x', body: { a: 1 } }]);
+});
+
+test('standalone gateway 拒绝 chat 路径', async () => {
+  const gateway = createStandaloneGateway({
+    env: { DEX_BUDDY_API_KEY: 'dbh_sk_test' },
+    fetch: async () => {
+      throw new Error('should not fetch');
+    },
+  });
+  await assert.rejects(
+    () => gateway.request({ method: 'POST', path: '/v1/chat/completions', body: {} }),
+    (err: unknown) => err instanceof Error && (err as { code?: string }).code === 'INVALID_BODY',
+  );
 });
 
 test('Node SDK 在 checkJs + strict 下通过 tsc --noEmit', () => {
@@ -497,7 +585,7 @@ test('Python SDK 能被编译且 require_entitlement 直接通过', (t) => {
     { encoding: 'utf8', timeout: 8000, cwd: path.dirname(playgroundPy) },
   );
   assert.equal(run.status, 0, run.stderr || String(run.error));
-  assert.equal(run.stdout.trim(), '1.0.4');
+  assert.equal(run.stdout.trim(), '1.0.5');
 });
 
 function skipWithoutPython(t: { skip: (reason?: string) => void }): boolean {

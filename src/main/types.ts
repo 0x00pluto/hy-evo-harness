@@ -89,6 +89,17 @@ export interface HostModels {
   };
 }
 
+/** 插件经宿主打 /v1/plugins/*。清单 id 由宿主盖上；不跑买断预检。 */
+export interface HostGatewayRequestInit {
+  method: 'POST';
+  path: string;
+  body?: unknown;
+}
+
+export interface HostGateway {
+  request: (init: HostGatewayRequestInit) => Promise<unknown>;
+}
+
 export interface AppContext {
   registerService: <T = unknown>(name: string, service: T) => void;
   getService: <T = unknown>(name: string) => T | undefined;
@@ -97,6 +108,10 @@ export interface AppContext {
   on: (event: string, handler: (...args: unknown[]) => void) => void;
   /** 经宿主调用线上模型。清单 id 由宿主盖上。 */
   models: HostModels;
+  /**
+   * 经宿主盖章转发 /v1/plugins/*（仅 POST）。作者从 SDK 调 `bindGateway(ctx)`，不要直接碰这个字段。
+   */
+  gateway: HostGateway;
   /**
    * 无参买断确认：先登录，再买断。不看积分。
    * 作者从 SDK 调用 `requireEntitlement(ctx)`，不要直接碰这个字段。

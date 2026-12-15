@@ -2,12 +2,15 @@
 'use strict';
 
 /**
- * Dex Buddy 插件 SDK 接口层 1.0.4。拷进插件 lib/ 后：
- * 工作台走宿主校验与 ctx.models；独立跑再拷同目录的 dex-buddy-standalone.js，用 DEX_BUDDY_API_KEY（开发者付钱）。
+ * Dex Buddy 插件 SDK 接口层 1.0.5。拷进插件 lib/ 后：
+ * 工作台走宿主校验与 ctx.models / ctx.gateway；独立跑再拷同目录的 dex-buddy-standalone.js，用 DEX_BUDDY_API_KEY（开发者付钱）。
  * SDK_VERSION 只表示对外契约；契约没变就不必再拷本文件。不要把 Key 写进设置或 zip。
  */
 
-const SDK_VERSION = '1.0.4';
+const SDK_VERSION = '1.0.5';
+
+const HALF_HOST_GATEWAY =
+  '工作台已注入模型出口，但还没有 gateway.request。请升级 Dex Buddy，或离开工作台用独立跑（bindGateway(null) + DEX_BUDDY_API_KEY）。';
 
 const http = require('node:http');
 
@@ -42,6 +45,12 @@ let proxyUrlPromise = null;
  */
 
 /**
+ * @typedef {{
+ *   request: (init: { method: 'POST'; path: string; body?: unknown }) => Promise<unknown>;
+ * }} HostGateway
+ */
+
+/**
  * @param {unknown} ctx
  * @returns {HostModels | null}
  */
@@ -49,6 +58,29 @@ function hostModels(ctx) {
   const models = ctx && typeof ctx === 'object' ? /** @type {{ models?: HostModels }} */ (ctx).models : null;
   const create = models && models.chat && models.chat.completions && models.chat.completions.create;
   return typeof create === 'function' && models ? models : null;
+}
+
+/**
+ * @param {unknown} ctx
+ * @returns {HostGateway | null}
+ */
+function hostGateway(ctx) {
+  const gateway = ctx && typeof ctx === 'object' ? /** @type {{ gateway?: HostGateway }} */ (ctx).gateway : null;
+  const request = gateway && gateway.request;
+  return typeof request === 'function' && gateway ? gateway : null;
+}
+
+/**
+ * @param {unknown} ctx
+ * @returns {boolean}
+ */
+function hasHostSurface(ctx) {
+  if (!ctx || typeof ctx !== 'object') return false;
+  const record = /** @type {{ models?: unknown; requireEntitlement?: unknown; gateway?: unknown }} */ (ctx);
+  if (hostModels(ctx)) return true;
+  if (typeof record.requireEntitlement === 'function') return true;
+  if (record.gateway && typeof record.gateway === 'object') return true;
+  return false;
 }
 
 /**
@@ -62,6 +94,23 @@ function bindModels(ctx, options) {
   // 懒加载，避免与 standalone 顶层互相 require。
   const { createStandaloneModels } = require('./dex-buddy-standalone');
   return createStandaloneModels(options || undefined);
+}
+
+/**
+ * 盖章转发 /v1/plugins/*（仅 POST）。工作台走 ctx.gateway；独立跑走 Key，不依赖宿主仓。
+ * 作者只改 path / body；不要封装业务方法名。
+ * @param {unknown} ctx
+ * @param {Record<string, unknown> | null} [options]
+ * @returns {HostGateway}
+ */
+function bindGateway(ctx, options) {
+  const host = hostGateway(ctx);
+  if (host) return host;
+  if (hasHostSurface(ctx)) {
+    throw new DexModelsError('UNAUTHORIZED', HALF_HOST_GATEWAY, 401);
+  }
+  const { createStandaloneGateway } = require('./dex-buddy-standalone');
+  return createStandaloneGateway(options || undefined);
 }
 
 /**
@@ -205,8 +254,10 @@ function childEnv(ctx, baseEnv) {
 module.exports = {
   DEFAULT_BASE,
   MISSING_KEY,
+  HALF_HOST_GATEWAY,
   DexModelsError,
   bindModels,
+  bindGateway,
   requireEntitlement,
   navigate,
   childEnv,

@@ -98,7 +98,11 @@ async function spendOrThrow<T>(deps: HostModelsDeps, run: () => Promise<T>): Pro
   }
 }
 
-function pluginHeaders(pluginId: string, options?: HostModelsCallOptions): Record<string, string> {
+/** 共享贴清单 id；模型出口与 /v1/plugins 盖章出口共用。 */
+export function pluginHeaders(
+  pluginId: string,
+  options?: HostModelsCallOptions,
+): Record<string, string> {
   const headers: Record<string, string> = {
     'X-Plugin-Id': pluginId,
   };
@@ -109,7 +113,8 @@ function pluginHeaders(pluginId: string, options?: HostModelsCallOptions): Recor
   return headers;
 }
 
-function withoutPluginId(body: unknown): unknown {
+/** 丢掉 JSON 对象顶层 pluginId；不解析其余字段。 */
+export function withoutPluginId(body: unknown): unknown {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return body;
   const { pluginId: _ignored, ...rest } = body as Record<string, unknown>;
   return rest;

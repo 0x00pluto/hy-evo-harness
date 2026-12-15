@@ -28,3 +28,4 @@
 - `specs/prds/prd-00022-plugin-page-diagnostics.md`：00022，界面插件资源 404 或脚本报错时用 Electron 现成事件给出说明并可复制诊断；不用 did-fail-load 捕子资源、不做空页探针。来源飞书 `20261120_0027`。界面参考图在 `specs/prds/images/prd-00022-plugin-page-diagnostics/`。工程 accepted
 - `specs/prds/prd-00023-plugin-boot-blank-repaint.md`：00023，零诊断可复制启动布局；冷启动 webview 真实尺寸 + Lottie，尝试避免 0×0 不补画。来源飞书 `20261125_0029`。界面参考图在 `specs/prds/images/prd-00023-plugin-boot-blank-repaint/`。工程 accepted
 - `specs/prds/prd-00024-rail-update-tooltip.md`：00024，图标轨蓝色下载钮悬停或聚焦时显示「有可用更新」；抽出与目录 tip 共用的深色悬停提示。界面参考图在 `specs/prds/images/prd-00024-rail-update-tooltip/`。工程 accepted
+- `specs/prds/prd-00025-plugin-gateway-egress.md`：00025，插件主进程经宿主白名单出口打 `/v1/plugins/*`：只盖会话 Bearer 与清单 `X-Plugin-Id`，不编排小红书填入、不跑本地买断预检。工程 accepted

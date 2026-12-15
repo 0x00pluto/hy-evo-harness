@@ -32,6 +32,7 @@ import { readExtraPluginPaths, readForceUpdateIcon, readGatewayBaseUrl } from '.
 import { GATEWAY_ENV_KEY, resolveGatewayBaseUrl } from './gateway-config.ts';
 import { createFileSecureStore, GatewaySession, parseAuthCallback } from './gateway-session.ts';
 import { createHostModels, createRequireEntitlement, type HostModelsRequestInit } from './host-egress.ts';
+import { createPluginGateway } from './plugin-gateway.ts';
 import { INSTALLED_PLUGINS_DIR_NAME, resolveHostDataPath } from './host-data.ts';
 import { installPluginZip, uninstallInstalledPlugin } from './install.ts';
 import { handleInvoke, onSend } from './ipc.ts';
@@ -964,6 +965,13 @@ app.whenReady().then(async () => {
     onBlocked: broadcastSpendBlocked,
   });
   registry.setHostModels((pluginId) => createHostModels(hostModelsDeps(pluginId)));
+  registry.setHostGateway((pluginId) =>
+    createPluginGateway({
+      pluginId,
+      request: (path, init) => sessionGateway().authorizedJson(path, init),
+      onBlocked: broadcastSpendBlocked,
+    }),
+  );
   registry.setRequireEntitlement((pluginId) => createRequireEntitlement(hostModelsDeps(pluginId)));
   registry.setNavigate((pluginId) => (href) => runNavigate(pluginId, href));
   const icon = loadAppIcon();

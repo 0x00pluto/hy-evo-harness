@@ -23,8 +23,21 @@ import {
 import { PluginSettingsStore, isSettingsCandidate, type SettingsPluginView, type SettingsSaveResult } from './plugin-settings.ts';
 import { resolvePluginFile } from './protocol.ts';
 import { unavailableHostModels, unavailableRequireEntitlement } from './host-egress.ts';
+import { unavailablePluginGateway } from './plugin-gateway.ts';
 import { DexNavigateError } from '../shared/dex-navigate.ts';
-import type { AppContext, AppPlugin, HostModels, LocalMountMode, LocalRecord, Logger, PluginManifest, PluginSource, PluginSummary, RuntimeLayout } from './types.ts';
+import type {
+  AppContext,
+  AppPlugin,
+  HostGateway,
+  HostModels,
+  LocalMountMode,
+  LocalRecord,
+  Logger,
+  PluginManifest,
+  PluginSource,
+  PluginSummary,
+  RuntimeLayout,
+} from './types.ts';
 
 function unavailableNavigate(): (href: string) => Promise<void> {
   return async () => {
@@ -123,6 +136,7 @@ export class ServiceRegistry {
   private catalogSnapshot: PluginCatalogSnapshot = null;
   private installedPluginsDir: string | null = null;
   private modelsForPlugin: ((pluginId: string) => HostModels) | null = null;
+  private gatewayForPlugin: ((pluginId: string) => HostGateway) | null = null;
   private requireEntitlementForPlugin: ((pluginId: string) => () => Promise<void>) | null = null;
   private navigateForPlugin: ((pluginId: string) => (href: string) => Promise<void>) | null = null;
   readonly logger: Logger;
@@ -157,6 +171,11 @@ export class ServiceRegistry {
   /** 按清单 id 创建 ctx.models。未设置时调用会报网关未就绪。 */
   setHostModels(factory: (pluginId: string) => HostModels): void {
     this.modelsForPlugin = factory;
+  }
+
+  /** 按清单 id 创建 ctx.gateway。未设置时调用会报网关未就绪。 */
+  setHostGateway(factory: (pluginId: string) => HostGateway): void {
+    this.gatewayForPlugin = factory;
   }
 
   /** 按清单 id 创建无参 ctx.requireEntitlement。未设置时调用会报网关未就绪。 */
@@ -661,6 +680,9 @@ export class ServiceRegistry {
       models: this.modelsForPlugin
         ? this.modelsForPlugin(plugin.manifest.id)
         : unavailableHostModels(),
+      gateway: this.gatewayForPlugin
+        ? this.gatewayForPlugin(plugin.manifest.id)
+        : unavailablePluginGateway(),
       requireEntitlement: this.requireEntitlementForPlugin
         ? this.requireEntitlementForPlugin(plugin.manifest.id)
         : unavailableRequireEntitlement(),
