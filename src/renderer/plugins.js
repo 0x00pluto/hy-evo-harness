@@ -20,6 +20,7 @@ import {
  *   consoleEntries: Array<{ level: number; message: string; sourceId?: string; line?: number }>;
  *   bootLayoutDuring: string | null;
  *   bootLayoutAfter: string | null;
+ *   stillCovered: boolean;
  * }} PluginDiagSession
  */
 
@@ -71,9 +72,16 @@ export function mountPlugins({
       showShellToast('已重新打开', 'ok');
     },
     onLoaded(id) {
+      const session = diagnostics.get(id);
+      if (session) session.stillCovered = false;
       boot.hide(id);
       syncDiagnosticsUi(id);
       onListChanged();
+    },
+    onStillCovered(id) {
+      const session = ensureDiag(id);
+      session.stillCovered = true;
+      syncDiagnosticsUi(id);
     },
     onBootLayout(id, layout) {
       const session = ensureDiag(id);
@@ -409,6 +417,7 @@ export function mountPlugins({
         consoleEntries: [],
         bootLayoutDuring: null,
         bootLayoutAfter: null,
+        stillCovered: false,
       };
       diagnostics.set(id, session);
     }
@@ -440,7 +449,7 @@ export function mountPlugins({
    */
   function hasBootReport(id) {
     const session = diagnostics.get(id);
-    return !!(session && hasBootLayoutReport(session));
+    return !!(session && (session.stillCovered || hasBootLayoutReport(session)));
   }
 
   /**
@@ -492,7 +501,7 @@ export function mountPlugins({
     const session = diagnostics.get(id);
     if (!session) return;
     const hasError = Boolean(diagnoseStatus(session));
-    if (!hasError && !hasBootLayoutReport(session)) return;
+    if (!hasError && !session.stillCovered && !hasBootLayoutReport(session)) return;
     const plugin = shell.plugins.find((/** @type {PluginSummary} */ item) => item.id === id);
     if (!hostVersionCache) {
       try {

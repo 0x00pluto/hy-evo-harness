@@ -181,6 +181,33 @@ test('formatBootLayoutSize 与 hasBootLayoutReport', () => {
   );
 });
 
+test('整页仍被盖住时加载阶段不写样式已通过', () => {
+  const text = formatDiagnosticText(
+    {
+      hostVersion: '0.24.0',
+      system: 'MacIntel',
+      pluginId: 'demo',
+      pluginVersion: '1.0.0',
+      pluginSource: 'installed',
+    },
+    {
+      assetFailures: [],
+      consoleEntries: [],
+      stillCovered: true,
+    },
+  );
+  assert.match(text, /入口页仍被盖住（遮罩未收起）/);
+  assert.doesNotMatch(text, /样式已通过/);
+  assert.equal(
+    diagnoseStatus({
+      assetFailures: [],
+      consoleEntries: [],
+      stillCovered: true,
+    }),
+    null,
+  );
+});
+
 test('零诊断时复制文本仍含启动布局字段', () => {
   const text = formatDiagnosticText(
     {

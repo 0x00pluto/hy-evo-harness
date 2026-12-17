@@ -16,6 +16,10 @@
 
 0.20.1 起更新会清插件分区的 HTTP 缓存，发生在重新挂上页面之前，不会把正在看的旧文档刷成白页。它也不清插件页面的 localStorage。
 
+小红书入口页仍写着五个 `cdn.jsdelivr.net` 地址（daisyUI、`@tailwindcss/browser`、Alpine、iconify、lottie-player）。宿主在插件分区里把这五个精确 URL 改由安装包里的 `assets/plugin-shell-runtime/` 响应，其它网址仍走原来的网络。这次不调用 `clearData` / `clearStorageData`，也不扩大 `clearPluginPartitionCache()` 的 `clearCache()` 范围，不删 `plugin-data`。
+
+样式表已经通过、但 `body` 仍带 `x-cloak` 且 `display: none` 时，冷启动遮罩留下。插件详情「⋯」→「复制启动信息」会写「入口页仍被盖住（遮罩未收起）」，不写「样式已通过」。不自动 `reload`，不回欢迎页，也不出粉红报错条。标题栏现有的重新加载会拆掉再开一次。探针抛错或报告无效时不当成盖住。
+
 ## 现在怎么收集信息
 
 1. **有失败信号时**（见 `specs/prds/prd-00022-plugin-page-diagnostics.md`）：协议 404、分区 `webRequest`（script/stylesheet）、webview `console-message` warning/error（不算开发态 Electron CSP Security Warning）→ 粉红「插件报错」条，「一键复制错误信息」。

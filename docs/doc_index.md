@@ -44,4 +44,4 @@
 - `docs/faqs/dev-and-prod-side-by-side.md`: 未打包用 Dex Buddy Dev 和独立 userData，可与安装包同时开；开发版仍单实例；pnpm start 无挂载日志即闪退是锁失败
 - `docs/faqs/first-open-plugin-unstyled.md`: 首次打开丢样式：env 联接曾被协议拒绝、遮罩过早撤下；现放行宿主 env 并加样式门闩
 - `docs/faqs/plugin-update-stale-ui.md`: 更新后挤左侧/缺样式：persist 分区缓存了旧 app-plugin 响应或 404；现 no-cache 头且安装/卸载后清分区缓存
-- `docs/faqs/plugin-page-blank-no-error.md`: Lottie 消失后仍白且无红字：主帧与样式已过关；资源 404 / console 用 00022 粉红条；零诊断时详情「⋯」可「复制启动信息」含启动布局；booting 不再 0×0（见 00023）
+- `docs/faqs/plugin-page-blank-no-error.md`: Lottie 消失后仍白且无红字：主帧与样式已过关；资源 404 / console 用 00022 粉红条；零诊断时详情「⋯」可「复制启动信息」含启动布局；booting 不再 0×0（见 00023）。入口页点名的五个 jsDelivr 文件改由宿主安装包提供，不清用户数据；body 仍被 x-cloak 盖住时遮罩不收、诊断不写样式已通过

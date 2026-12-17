@@ -10,6 +10,7 @@ directories:
 files:
   - dist/**
   - src/renderer/**
+  - assets/plugin-shell-runtime/**
   - '!dev-app-update.yml'
 asarUnpack:
   - dist/preload/**

@@ -33,6 +33,7 @@ const CACHE_NOTE = '更新只清 HTTP 缓存，不清插件页面自己的本地
  *   guestGone?: string | null;
  *   bootLayoutDuring?: string | null;
  *   bootLayoutAfter?: string | null;
+ *   stillCovered?: boolean;
  * }} DiagnosticSignals
  *
  * @typedef {{
@@ -184,7 +185,9 @@ export function formatDiagnosticText(meta, signals) {
     ? `打开失败：${signals.openFailure}`
     : signals.guestGone
       ? `访客进程：${signals.guestGone}`
-      : '主帧与样式已通过（遮罩已收起）或仍在打开';
+      : signals.stillCovered
+        ? '入口页仍被盖住（遮罩未收起）'
+        : '主帧与样式已通过（遮罩已收起）或仍在打开';
 
   const lines = [
     'Dex Buddy 插件页诊断',

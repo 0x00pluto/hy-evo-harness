@@ -2,6 +2,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
+import {
+  resolveShellRuntimeFile,
+  shellRuntimeContentType,
+  shellRuntimeFileName,
+  shellRuntimeRedirectUrl,
+  shellRuntimeRequestFilters,
+} from './plugin-shell-runtime.ts';
 
 const require = createRequire(import.meta.url);
 const hookedPartitions = new Set<string>();
@@ -42,6 +49,13 @@ interface ElectronProtocolModule {
         handle: (scheme: string, handler: (request: Request) => Response | Promise<Response>) => void;
       };
       webRequest: {
+        onBeforeRequest: (
+          filter: { urls: string[] },
+          listener: (
+            details: { url: string; referrer?: string },
+            callback: (response: { redirectURL?: string }) => void,
+          ) => void,
+        ) => void;
         onErrorOccurred: (
           filter: { urls: string[] } | null,
           listener:
@@ -202,9 +216,36 @@ function reportProtocol404(
   });
 }
 
+function shellRuntimeAppPath(): string {
+  const { app } = require('electron') as { app: { getAppPath: () => string } };
+  return app.getAppPath();
+}
+
+/** 安装包内的入口页运行时。缺失时 404，不记成某个插件的资源失败。 */
+function shellRuntimeResponse(fileName: string): Response {
+  const contentType = shellRuntimeContentType(fileName);
+  const local = resolveShellRuntimeFile(shellRuntimeAppPath(), fileName);
+  if (!contentType || !local) {
+    return pluginAssetResponse('Not found', { status: 404 });
+  }
+  try {
+    const body = fs.readFileSync(local);
+    return pluginAssetResponse(body, {
+      status: 200,
+      headers: {
+        'Content-Type': contentType,
+        'Access-Control-Allow-Origin': '*',
+      },
+    });
+  } catch {
+    return pluginAssetResponse('Not found', { status: 404 });
+  }
+}
+
 /**
  * 每个 partition 只挂一次 app-plugin 协议。
  * 可选 onAssetError：协议回 404，以及同分区 script/stylesheet 的 webRequest 错误。
+ * 入口页点名的 jsDelivr 文件改由安装包副本响应，不清理分区存储。
  */
 export function ensurePluginProtocol(
   lookup: PluginPathLookup,
@@ -225,6 +266,11 @@ export function ensurePluginProtocol(
       return pluginAssetResponse('Bad request', { status: 400 });
     }
 
+    const shellFile = shellRuntimeFileName(filePath);
+    if (shellFile) {
+      return shellRuntimeResponse(shellFile);
+    }
+
     const context = lookup.resolveAssetContext(pluginId);
     if (!context) {
       reportProtocol404(onAssetError, pluginId, request.url);
@@ -241,6 +287,26 @@ export function ensurePluginProtocol(
     const fetched = await net.fetch(pathToFileURL(asset).toString());
     return withPluginAssetCacheHeaders(fetched);
   });
+
+  try {
+    partitionSession.webRequest.onBeforeRequest(
+      { urls: shellRuntimeRequestFilters() },
+      (details, callback) => {
+        try {
+          const redirectURL = shellRuntimeRedirectUrl(details.url, details.referrer);
+          callback(redirectURL ? { redirectURL } : {});
+        } catch {
+          callback({});
+        }
+      },
+    );
+  } catch (err) {
+    console.error(
+      `[protocol] 挂载入口页运行时重定向失败 (${partition}): ${
+        err instanceof Error ? err.message : String(err)
+      }`,
+    );
+  }
 
   if (onAssetError) {
     try {

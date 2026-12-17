@@ -1,5 +1,5 @@
 import { selectEvictions } from './view-quota.js';
-import { STYLESHEET_PROBE, stylesheetReady } from './page-ready.js';
+import { CLOAK_PROBE, STYLESHEET_PROBE, bodyStillCovered, stylesheetReady } from './page-ready.js';
 import { formatBootLayoutSize } from './plugin-diagnostics.js';
 
 const ABORTED = -3;
@@ -71,11 +71,29 @@ async function stylesheetsReady(entry) {
 }
 
 /**
+ * 探针抛错不当成盖住。只在报告明确 cloaked 时留下遮罩。
+ *
+ * @param {ViewEntry} entry
+ */
+async function bodyCovered(entry) {
+  if (typeof entry.webview.executeJavaScript !== 'function') return false;
+  try {
+    const report = /** @type {{ cloaked?: unknown }} */ (
+      await entry.webview.executeJavaScript(CLOAK_PROBE, true)
+    );
+    return bodyStillCovered(report);
+  } catch {
+    return false;
+  }
+}
+
+/**
  * @param {{
  *   viewportHost: HTMLElement;
  *   onReopened: () => void;
  *   onLoaded: (id: string) => void;
  *   onFailed: (id: string, message: string) => void;
+ *   onStillCovered?: (id: string) => void;
  *   onBootLayout?: (id: string, layout: { during: string; after: string }) => void;
  *   onConsoleMessage?: (id: string, entry: { level: number; message: string; sourceId?: string; line?: number }) => void;
  *   onGuestGone?: (id: string, reason: string) => void;
@@ -86,6 +104,7 @@ export function mountPluginViews({
   onReopened,
   onLoaded,
   onFailed,
+  onStillCovered = () => {},
   onBootLayout = () => {},
   onConsoleMessage = () => {},
   onGuestGone = () => {},
@@ -169,6 +188,13 @@ export function mountPluginViews({
       }
       drop(entry.id, 'fail');
       onFailed(entry.id, '插件页面样式未加载');
+      return;
+    }
+
+    if (await bodyCovered(entry)) {
+      if (entry.closing || views.get(entry.id) !== entry) return;
+      // 不 reload、不 onFailed：遮罩留下，标题栏重新加载会拆掉再开。
+      onStillCovered(entry.id);
       return;
     }
 

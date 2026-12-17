@@ -34,3 +34,23 @@ export const STYLESHEET_PROBE = `(() => {
   }
   return { total: links.length, loaded };
 })()`;
+
+/**
+ * 入口页仍被 x-cloak 整页藏住。报告无效或探针失败时返回 false，避免把所有插件卡在遮罩上。
+ *
+ * @param {{ cloaked?: unknown } | null | undefined} report
+ */
+export function bodyStillCovered(report) {
+  return Boolean(report && typeof report === 'object' && report.cloaked === true);
+}
+
+/** 在 guest 页执行。有 x-cloak 且 body 的 display 为 none 才算仍被盖住。 */
+export const CLOAK_PROBE = `(() => {
+  const body = document.body;
+  if (!body || !body.hasAttribute('x-cloak')) return { cloaked: false };
+  let hidden = false;
+  try {
+    hidden = getComputedStyle(body).display === 'none';
+  } catch (_) {}
+  return { cloaked: hidden };
+})()`;
